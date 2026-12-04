@@ -48,7 +48,6 @@ jobs:
     env:
       LWE_NAME: e2e-${{ github.event.pull_request.number }}-ns
       LWE_MODE: Namespace
-      TESTCASES: batch-gateway-async-sql,single-gpu-smoke
     steps:
       - name: clone
         run: |
@@ -93,7 +92,7 @@ jobs:
             --setup demo/batch-gateway \
             --kubeconfig /tmp/env.kc \
             --namespace "env-$LWE_NAME" \
-            --testcase "$TESTCASES" -x -v
+            -x -v
       - name: environment down
         if: always()
         env:
@@ -137,7 +136,6 @@ jobs:
     env:
       LWE_NAME: e2e-${{ github.event.pull_request.number }}-vc
       LWE_MODE: VCluster
-      TESTCASES: batch-gateway-async-sql,single-gpu-smoke
     steps:
       - name: clone
         run: |
@@ -182,7 +180,7 @@ jobs:
             --setup demo/batch-gateway \
             --kubeconfig /tmp/env.kc \
             --namespace "env-$LWE_NAME" \
-            --testcase "$TESTCASES" -x -v
+            -x -v
       - name: environment down
         if: always()
         env:
@@ -225,7 +223,6 @@ jobs:
     env:
       LWE_NAME: e2e-${{ github.event.pull_request.number }}-hs
       LWE_MODE: HyperShift
-      TESTCASES: batch-gateway-async-sql
     steps:
       - name: clone
         run: |
@@ -270,7 +267,7 @@ jobs:
             --setup demo/batch-gateway \
             --kubeconfig /tmp/env.kc \
             --namespace "env-$LWE_NAME" \
-            --testcase "$TESTCASES" -x -v
+            -x -v
       - name: environment down
         if: always()
         env:
