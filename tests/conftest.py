@@ -128,7 +128,10 @@ def pytest_collection_modifyitems(config, items):
         marker = item.get_closest_marker("applies_when")
         callspec = getattr(item, "callspec", None)
         tc = callspec.params.get("tc") if callspec else None
-        if marker and tc is not None and not marker.args[0](tc):
+        # isinstance, not `is not None`: pytest's NOTSET sentinel (a
+        # NotSetType enum) passes a None check but has no .validation —
+        # found by the hypershift e2e run (2026-12-05).
+        if marker and isinstance(tc, TestCase) and not marker.args[0](tc):
             deselected.append(item)
         else:
             selected.append(item)
