@@ -45,6 +45,11 @@ def main():
     parser.add_argument("--platform", default="any", choices=["any", "ocp", "aks", "gks"], help="Platform")
     parser.add_argument("--namespace", "-n", default="llm-conformance-test", help="Kubernetes namespace")
     parser.add_argument("--kubeconfig", default="", help="Path to kubeconfig")
+    parser.add_argument(
+        "--host-kubeconfig",
+        default="",
+        help="Kubeconfig for cluster-wide queries (node listing); defaults to --kubeconfig",
+    )
 
     # Mode
     parser.add_argument("--mode", default="deploy", choices=["deploy", "discover", "cache"], help="Run mode")
@@ -143,6 +148,7 @@ def main():
         "platform": "--platform",
         "namespace": "--namespace",
         "kubeconfig": "--kubeconfig",
+        "host_kubeconfig": "--host-kubeconfig",
         "mode": "--mode",
         "model_source": "--model-source",
         "model": "--model",
@@ -166,6 +172,8 @@ def main():
 
     if args.disable_auth:
         pytest_args.append("--disable-auth")
+    if args.skip_gpu_check:
+        pytest_args.append("--skip-gpu-check")
     if args.nocleanup:
         pytest_args.append("--nocleanup")
     if args.verbose:

@@ -67,6 +67,7 @@ def pytest_addoption(parser):
     parser.addoption("--model", default="", help="Override model name")
     parser.addoption("--endpoint", default="", help="Service URL for discover mode")
     parser.addoption("--mock", default="", help="Simulator image (no GPU needed)")
+    parser.addoption("--host-kubeconfig", default="", help="Kubeconfig for cluster-wide queries")
     parser.addoption(
         "--skip-gpu-check",
         action="store_true",
@@ -166,6 +167,7 @@ def pytest_sessionfinish(session, exitstatus):
 def deployer(request) -> Deployer:
     d = Deployer(
         kubeconfig=request.config.getoption("--kubeconfig"),
+        host_kubeconfig=request.config.getoption("--host-kubeconfig"),
         platform=request.config.getoption("--platform"),
         namespace=request.config.getoption("--namespace"),
         model_source=request.config.getoption("--model-source"),
