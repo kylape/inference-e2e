@@ -18,8 +18,9 @@ on:
 
 concurrency:
   group: e2e-${{ github.event.pull_request.number }}
-  # false: never cancel an in-flight environment mid-test
-  cancel-in-progress: false
+  # true: a new push makes the previous run stale; environment down
+  # (if: always) cleans up, and the LWE expiration is the safety net.
+  cancel-in-progress: true
 
 permissions:
   # The mint requires this: it lets the job request an audience-bound
