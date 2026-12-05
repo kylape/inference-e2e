@@ -166,7 +166,6 @@ def pytest_sessionfinish(session, exitstatus):
 def deployer(request) -> Deployer:
     d = Deployer(
         kubeconfig=request.config.getoption("--kubeconfig"),
-        host_kubeconfig=request.config.getoption("--host-kubeconfig"),
         platform=request.config.getoption("--platform"),
         namespace=request.config.getoption("--namespace"),
         model_source=request.config.getoption("--model-source"),
