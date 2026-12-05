@@ -91,7 +91,7 @@ jobs:
           uv run llm-d-e2e \
             --manifest-repo https://github.com/kylape/inference-e2e-manifests.git \
             --setup demo/batch-gateway \
-            --profile smoke \
+            --profile configs/profiles/smoke.yaml \
             --kubeconfig /tmp/env.kc \
             --namespace "env-$LWE_NAME" \
             -x -v
@@ -181,7 +181,7 @@ jobs:
           uv run llm-d-e2e \
             --manifest-repo https://github.com/kylape/inference-e2e-manifests.git \
             --setup demo/batch-gateway \
-            --profile all \
+            --profile configs/profiles/all.yaml \
             --kubeconfig /tmp/env.kc \
             --namespace "env-$LWE_NAME" \
             -x -v
@@ -270,7 +270,7 @@ jobs:
           uv run llm-d-e2e \
             --manifest-repo https://github.com/kylape/inference-e2e-manifests.git \
             --setup demo/batch-gateway \
-            --profile all \
+            --profile configs/profiles/all.yaml \
             --kubeconfig /tmp/env.kc \
             --namespace "env-$LWE_NAME" \
             -x -v
