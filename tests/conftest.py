@@ -140,10 +140,28 @@ def pytest_collection_modifyitems(config, items):
         items[:] = selected
 
 
+def pytest_sessionfinish(session, exitstatus):
+    """Fail when zero tests passed — a green checkmark that means 'nothing
+    ran' is worse than a red one. Skipped-everything is a config error
+    (wrong profile, unreachable cluster, missing manifests), not a pass."""
+    if exitstatus != 0:
+        return
+    reporter = session.config.pluginmanager.getplugin("terminalreporter")
+    if reporter is None:
+        return
+    passed = len(reporter.stats.get("passed", []))
+    if passed == 0 and session.items:
+        print("\n" + "=" * 60)
+        print("FAIL: zero tests passed — all were skipped or deselected")
+        print("=" * 60)
+        session.exitstatus = 1
+
+
 @pytest.fixture(scope="session")
 def deployer(request) -> Deployer:
     d = Deployer(
         kubeconfig=request.config.getoption("--kubeconfig"),
+        host_kubeconfig=request.config.getoption("--host-kubeconfig"),
         platform=request.config.getoption("--platform"),
         namespace=request.config.getoption("--namespace"),
         model_source=request.config.getoption("--model-source"),
