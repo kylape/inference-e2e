@@ -94,7 +94,7 @@ jobs:
             --profile configs/profiles/smoke.yaml \
             --kubeconfig /tmp/env.kc \
             --namespace "env-$LWE_NAME" \
-            -x -v -rs
+            -x -v
       - name: environment down
         if: always()
         env:
@@ -184,7 +184,7 @@ jobs:
             --profile configs/profiles/all.yaml \
             --kubeconfig /tmp/env.kc \
             --namespace "env-$LWE_NAME" \
-            -x -v -rs
+            -x -v
       - name: environment down
         if: always()
         env:
@@ -273,7 +273,7 @@ jobs:
             --profile configs/profiles/all.yaml \
             --kubeconfig /tmp/env.kc \
             --namespace "env-$LWE_NAME" \
-            -x -v -rs
+            -x -v
       - name: environment down
         if: always()
         env:

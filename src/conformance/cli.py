@@ -165,6 +165,7 @@ def main():
         pytest_args.append("--nocleanup")
     if args.verbose:
         pytest_args.append("-v")
+    pytest_args.append("-rs")  # report skip reasons — CI diagnosis
     if args.fail_fast:
         pytest_args.append("-x")
     if args.html:
