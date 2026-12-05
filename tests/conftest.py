@@ -67,6 +67,12 @@ def pytest_addoption(parser):
     parser.addoption("--model", default="", help="Override model name")
     parser.addoption("--endpoint", default="", help="Service URL for discover mode")
     parser.addoption("--mock", default="", help="Simulator image (no GPU needed)")
+    parser.addoption("--host-kubeconfig", default="", help="Kubeconfig for cluster-wide queries")
+    parser.addoption(
+        "--skip-gpu-check",
+        action="store_true",
+        help="Skip the GPU availability prerequisite",
+    )
     parser.addoption("--render-image", default="", help="vLLM CPU image for tokenizer render sidecar")
     parser.addoption("--pull-secret", default="", help="Pull secret name")
     parser.addoption("--bearer-token", default="", help="Bearer token for auth")
@@ -128,7 +134,10 @@ def pytest_collection_modifyitems(config, items):
         marker = item.get_closest_marker("applies_when")
         callspec = getattr(item, "callspec", None)
         tc = callspec.params.get("tc") if callspec else None
-        if marker and tc is not None and not marker.args[0](tc):
+        # isinstance, not `is not None`: pytest's NOTSET sentinel (a
+        # NotSetType enum) passes a None check but has no .validation —
+        # found by the hypershift e2e run (2026-12-05).
+        if marker and isinstance(tc, TestCase) and not marker.args[0](tc):
             deselected.append(item)
         else:
             selected.append(item)
@@ -137,10 +146,28 @@ def pytest_collection_modifyitems(config, items):
         items[:] = selected
 
 
+def pytest_sessionfinish(session, exitstatus):
+    """Fail when zero tests passed — a green checkmark that means 'nothing
+    ran' is worse than a red one. Skipped-everything is a config error
+    (wrong profile, unreachable cluster, missing manifests), not a pass."""
+    if exitstatus != 0:
+        return
+    reporter = session.config.pluginmanager.getplugin("terminalreporter")
+    if reporter is None:
+        return
+    passed = len(reporter.stats.get("passed", []))
+    if passed == 0 and session.items:
+        print("\n" + "=" * 60)
+        print("FAIL: zero tests passed — all were skipped or deselected")
+        print("=" * 60)
+        session.exitstatus = 1
+
+
 @pytest.fixture(scope="session")
 def deployer(request) -> Deployer:
     d = Deployer(
         kubeconfig=request.config.getoption("--kubeconfig"),
+        host_kubeconfig=request.config.getoption("--host-kubeconfig"),
         platform=request.config.getoption("--platform"),
         namespace=request.config.getoption("--namespace"),
         model_source=request.config.getoption("--model-source"),
@@ -241,6 +268,11 @@ def test_mode(request) -> str:
 @pytest.fixture(scope="session")
 def mock_mode(request) -> bool:
     return bool(request.config.getoption("--mock"))
+
+
+@pytest.fixture(scope="session")
+def skip_gpu_check(request) -> bool:
+    return bool(request.config.getoption("--skip-gpu-check"))
 
 
 @pytest.fixture(scope="session")

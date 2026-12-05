@@ -84,6 +84,7 @@ class Deployer:
     def __init__(
         self,
         kubeconfig: str = "",
+        host_kubeconfig: str = "",
         platform: str = "any",
         namespace: str = "llm-conformance-test",
         model_source: str = "hf",
@@ -97,6 +98,7 @@ class Deployer:
         model_override: str = "",
     ):
         self.kubeconfig = kubeconfig
+        self.host_kubeconfig = host_kubeconfig or kubeconfig
         self.platform = platform
         self.namespace = namespace
         self.model_source = model_source
@@ -132,6 +134,17 @@ class Deployer:
         log.info("Using render image: %s", default)
         return default
 
+    def _kubectl_with(self, kubeconfig: str, *args: str, check: bool = True) -> str:
+        """Run kubectl with an explicit kubeconfig (for cluster-wide queries)."""
+        cmd = ["kubectl"]
+        if kubeconfig:
+            cmd += ["--kubeconfig", kubeconfig]
+        cmd += list(args)
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+        if check and result.returncode != 0:
+            raise RuntimeError(f"kubectl {' '.join(args)} failed: {result.stderr.strip()}")
+        return result.stdout.strip()
+
     def kubectl(self, *args: str, check: bool = True) -> str:
         cmd = ["kubectl"]
         if self.kubeconfig:
@@ -151,7 +164,11 @@ class Deployer:
         if self._gpu_count is not None:
             return self._gpu_count
         try:
-            out = self.kubectl(
+            # Cluster-wide node query: use the host kubeconfig (the
+            # environment kubeconfig is namespace-scoped and can't
+            # list nodes — the count would always be 0).
+            out = self._kubectl_with(
+                self.host_kubeconfig,
                 "get",
                 "nodes",
                 "-o",

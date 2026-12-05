@@ -45,12 +45,22 @@ def main():
     parser.add_argument("--platform", default="any", choices=["any", "ocp", "aks", "gks"], help="Platform")
     parser.add_argument("--namespace", "-n", default="llm-conformance-test", help="Kubernetes namespace")
     parser.add_argument("--kubeconfig", default="", help="Path to kubeconfig")
+    parser.add_argument(
+        "--host-kubeconfig",
+        default="",
+        help="Kubeconfig for cluster-wide queries (node listing); defaults to --kubeconfig",
+    )
 
     # Mode
     parser.add_argument("--mode", default="deploy", choices=["deploy", "discover", "cache"], help="Run mode")
     parser.add_argument("--model-source", default="hf", choices=["hf", "pvc"], help="Model source")
     parser.add_argument("--model", default="", help="Override model name")
     parser.add_argument("--endpoint", default="", help="Service URL for discover mode")
+    parser.add_argument(
+        "--skip-gpu-check",
+        action="store_true",
+        help="Skip the GPU availability prerequisite (use when the environment is known to have GPUs)",
+    )
     parser.add_argument(
         "--mock",
         default="",
@@ -138,6 +148,7 @@ def main():
         "platform": "--platform",
         "namespace": "--namespace",
         "kubeconfig": "--kubeconfig",
+        "host_kubeconfig": "--host-kubeconfig",
         "mode": "--mode",
         "model_source": "--model-source",
         "model": "--model",
@@ -161,10 +172,13 @@ def main():
 
     if args.disable_auth:
         pytest_args.append("--disable-auth")
+    if args.skip_gpu_check:
+        pytest_args.append("--skip-gpu-check")
     if args.nocleanup:
         pytest_args.append("--nocleanup")
     if args.verbose:
         pytest_args.append("-v")
+    pytest_args.append("-rs")  # report skip reasons — CI diagnosis
     if args.fail_fast:
         pytest_args.append("-x")
     if args.html:

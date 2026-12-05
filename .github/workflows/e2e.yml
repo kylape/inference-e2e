@@ -18,8 +18,9 @@ on:
 
 concurrency:
   group: e2e-${{ github.event.pull_request.number }}
-  # false: never cancel an in-flight environment mid-test
-  cancel-in-progress: false
+  # true: a new push makes the previous run stale; environment down
+  # (if: always) cleans up, and the LWE expiration is the safety net.
+  cancel-in-progress: true
 
 permissions:
   # The mint requires this: it lets the job request an audience-bound
@@ -41,14 +42,14 @@ jobs:
     # testcase is simulator-based by design, so single-gpu-smoke runs
     # without --mock for a real-model GPU pass.
     if: >-
-      github.event.pull_request.head.repo.full_name == github.repository
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.action != 'labeled'
     runs-on: inference-e2e
     container: quay.io/klape/llm-d-ci-driver:latest
     timeout-minutes: 90
     env:
       LWE_NAME: e2e-${{ github.event.pull_request.number }}-ns
       LWE_MODE: Namespace
-      TESTCASES: batch-gateway-async-sql,single-gpu-smoke
     steps:
       - name: clone
         run: |
@@ -91,9 +92,11 @@ jobs:
           uv run llm-d-e2e \
             --manifest-repo https://github.com/kylape/inference-e2e-manifests.git \
             --setup demo/batch-gateway \
+            --profile configs/profiles/smoke.yaml \
             --kubeconfig /tmp/env.kc \
+            --host-kubeconfig /tmp/cluster.kc \
             --namespace "env-$LWE_NAME" \
-            --testcase "$TESTCASES" -x -v
+            -x -v
       - name: environment down
         if: always()
         env:
@@ -130,14 +133,14 @@ jobs:
     # RHOAI inside a vcluster with GPU passthrough; real GPU work.
     if: >-
       github.event.pull_request.head.repo.full_name == github.repository &&
-      contains(github.event.pull_request.labels.*.name, 'e2e-vcluster')
+      (github.event.action == 'labeled' && github.event.label.name == 'e2e-vcluster') ||
+      (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'e2e-vcluster'))
     runs-on: inference-e2e
     container: quay.io/klape/llm-d-ci-driver:latest
     timeout-minutes: 150
     env:
       LWE_NAME: e2e-${{ github.event.pull_request.number }}-vc
       LWE_MODE: VCluster
-      TESTCASES: batch-gateway-async-sql,single-gpu-smoke
     steps:
       - name: clone
         run: |
@@ -180,9 +183,11 @@ jobs:
           uv run llm-d-e2e \
             --manifest-repo https://github.com/kylape/inference-e2e-manifests.git \
             --setup demo/batch-gateway \
+            --profile configs/profiles/all.yaml \
             --kubeconfig /tmp/env.kc \
+            --skip-gpu-check \
             --namespace "env-$LWE_NAME" \
-            --testcase "$TESTCASES" -x -v
+            -x -v
       - name: environment down
         if: always()
         env:
@@ -218,14 +223,14 @@ jobs:
     # needs no GPU — mock work by construction.
     if: >-
       github.event.pull_request.head.repo.full_name == github.repository &&
-      contains(github.event.pull_request.labels.*.name, 'e2e-hypershift')
+      (github.event.action == 'labeled' && github.event.label.name == 'e2e-hypershift') ||
+      (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'e2e-hypershift'))
     runs-on: inference-e2e
     container: quay.io/klape/llm-d-ci-driver:latest
     timeout-minutes: 150
     env:
       LWE_NAME: e2e-${{ github.event.pull_request.number }}-hs
       LWE_MODE: HyperShift
-      TESTCASES: batch-gateway-async-sql
     steps:
       - name: clone
         run: |
@@ -268,9 +273,11 @@ jobs:
           uv run llm-d-e2e \
             --manifest-repo https://github.com/kylape/inference-e2e-manifests.git \
             --setup demo/batch-gateway \
+            --profile configs/profiles/all.yaml \
             --kubeconfig /tmp/env.kc \
+            --mock \
             --namespace "env-$LWE_NAME" \
-            --testcase "$TESTCASES" -x -v
+            -x -v
       - name: environment down
         if: always()
         env:
