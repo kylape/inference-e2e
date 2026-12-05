@@ -93,6 +93,7 @@ jobs:
             --setup demo/batch-gateway \
             --profile configs/profiles/smoke.yaml \
             --kubeconfig /tmp/env.kc \
+            --skip-gpu-check \
             --namespace "env-$LWE_NAME" \
             -x -v
       - name: environment down
@@ -183,6 +184,7 @@ jobs:
             --setup demo/batch-gateway \
             --profile configs/profiles/all.yaml \
             --kubeconfig /tmp/env.kc \
+            --skip-gpu-check \
             --namespace "env-$LWE_NAME" \
             -x -v
       - name: environment down
@@ -272,6 +274,7 @@ jobs:
             --setup demo/batch-gateway \
             --profile configs/profiles/all.yaml \
             --kubeconfig /tmp/env.kc \
+            --skip-gpu-check \
             --namespace "env-$LWE_NAME" \
             -x -v
       - name: environment down

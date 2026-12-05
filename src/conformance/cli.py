@@ -52,6 +52,11 @@ def main():
     parser.add_argument("--model", default="", help="Override model name")
     parser.add_argument("--endpoint", default="", help="Service URL for discover mode")
     parser.add_argument(
+        "--skip-gpu-check",
+        action="store_true",
+        help="Skip the GPU availability prerequisite (use when the environment is known to have GPUs)",
+    )
+    parser.add_argument(
         "--mock",
         default="",
         nargs="?",

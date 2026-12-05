@@ -67,6 +67,11 @@ def pytest_addoption(parser):
     parser.addoption("--model", default="", help="Override model name")
     parser.addoption("--endpoint", default="", help="Service URL for discover mode")
     parser.addoption("--mock", default="", help="Simulator image (no GPU needed)")
+    parser.addoption(
+        "--skip-gpu-check",
+        action="store_true",
+        help="Skip the GPU availability prerequisite",
+    )
     parser.addoption("--render-image", default="", help="vLLM CPU image for tokenizer render sidecar")
     parser.addoption("--pull-secret", default="", help="Pull secret name")
     parser.addoption("--bearer-token", default="", help="Bearer token for auth")
@@ -262,6 +267,11 @@ def test_mode(request) -> str:
 @pytest.fixture(scope="session")
 def mock_mode(request) -> bool:
     return bool(request.config.getoption("--mock"))
+
+
+@pytest.fixture(scope="session")
+def skip_gpu_check(request) -> bool:
+    return bool(request.config.getoption("--skip-gpu-check"))
 
 
 @pytest.fixture(scope="session")
