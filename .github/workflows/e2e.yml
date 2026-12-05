@@ -1,0 +1,301 @@
+# E2E pipelines for inference-e2e: provision a real LLMWorkloadEnvironment
+# per mode, run the conformance suite in it, tear it down. Jobs run in the
+# ci-driver image (lwe + kubectl + uv + gha-token) on the unprivileged
+# check scale set; the cluster credential is minted per-run by the
+# gha-token-broker (workload identity: the job's OIDC JWT is exchanged
+# for a short-lived ServiceAccount token — no static kubeconfig secret).
+#
+# Mode tiers follow the design's authority boundary: namespace mode runs
+# on every same-repo PR; vcluster and hypershift run only when a
+# maintainer applies their label (the label event itself triggers this
+# workflow). Fork PRs get no e2e at all — GitHub withholds the
+# OIDC_AUDIENCE secret the mint needs, which is the fork boundary.
+name: e2e
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+
+concurrency:
+  group: e2e-${{ github.event.pull_request.number }}
+  # false: never cancel an in-flight environment mid-test
+  cancel-in-progress: false
+
+permissions:
+  # The mint requires this: it lets the job request an audience-bound
+  # OIDC token from GitHub Actions, which the broker verifies.
+  id-token: write
+
+env:
+  # Cluster-internal (unreachable off-cluster); the CA bundle the CI
+  # platform mounts into job pods verifies it.
+  GHA_TOKEN_BROKER_URL: https://gha-broker.ci-workload-identity.svc.cluster.local
+  # Where the minted SA has LWE rights; the lwe CLI reads this env
+  # (same precedence as its -namespace flag). Deployment parameter,
+  # not part of the credential.
+  LWE_NAMESPACE: klape-dev
+
+jobs:
+  e2e-namespace:
+    # Bare metal: the host's RHOAI and a100s. Real GPU work — the batch
+    # testcase is simulator-based by design, so single-gpu-smoke runs
+    # without --mock for a real-model GPU pass.
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: inference-e2e
+    container: quay.io/klape/llm-d-ci-driver:latest
+    timeout-minutes: 90
+    env:
+      LWE_NAME: e2e-${{ github.event.pull_request.number }}-ns
+      LWE_MODE: Namespace
+      TESTCASES: batch-gateway-async-sql,single-gpu-smoke
+    steps:
+      - name: clone
+        run: |
+          set -eu
+          git clone --depth 1 "https://github.com/${{ github.repository }}.git" .
+          git fetch --depth 1 origin "pull/${{ github.event.pull_request.number }}/head"
+          git checkout --detach FETCH_HEAD
+      - name: environment up
+        env:
+          OIDC_AUDIENCE: ${{ secrets.OIDC_AUDIENCE }}
+        run: |
+          set -eu
+          TOKEN=$(gha-token --ttl 14400)
+          export KUBECONFIG=/tmp/cluster.kc
+          cat > "$KUBECONFIG" <<KCEOF
+          apiVersion: v1
+          kind: Config
+          clusters:
+          - name: cluster
+            cluster:
+              server: https://${KUBERNETES_SERVICE_HOST}:${KUBERNETES_SERVICE_PORT_HTTPS:-443}
+              certificate-authority: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+          users:
+          - name: e2e
+            user:
+              token: ${TOKEN}
+          contexts:
+          - name: e2e
+            context:
+              cluster: cluster
+              user: e2e
+          current-context: e2e
+          KCEOF
+          lwe up -mode "$LWE_MODE" -name "$LWE_NAME" -duration 4h -timeout 20m
+          lwe kubeconfig -output /tmp/env.kc "$LWE_NAME"
+      - name: run suite
+        run: |
+          set -eu
+          uv sync --quiet --all-extras
+          uv run llm-d-e2e \
+            --manifest-repo https://github.com/kylape/inference-e2e-manifests.git \
+            --setup demo/batch-gateway \
+            --kubeconfig /tmp/env.kc \
+            --namespace "env-$LWE_NAME" \
+            --testcase "$TESTCASES" -x -v
+      - name: environment down
+        if: always()
+        env:
+          OIDC_AUDIENCE: ${{ secrets.OIDC_AUDIENCE }}
+        run: |
+          set -eu
+          # Re-mint for teardown (the up-phase token may be near expiry
+          # on long suites; minting is cheap). Bail if the mint fails —
+          # there is nothing to clean up without a credential.
+          TOKEN=$(gha-token --ttl 600) || exit 0
+          export KUBECONFIG=/tmp/cluster.kc
+          cat > "$KUBECONFIG" <<KCEOF
+          apiVersion: v1
+          kind: Config
+          clusters:
+          - name: cluster
+            cluster:
+              server: https://${KUBERNETES_SERVICE_HOST}:${KUBERNETES_SERVICE_PORT_HTTPS:-443}
+              certificate-authority: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+          users:
+          - name: e2e
+            user:
+              token: ${TOKEN}
+          contexts:
+          - name: e2e
+            context:
+              cluster: cluster
+              user: e2e
+          current-context: e2e
+          KCEOF
+          lwe down "$LWE_NAME" || true
+
+  e2e-vcluster:
+    # RHOAI inside a vcluster with GPU passthrough; real GPU work.
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      contains(github.event.pull_request.labels.*.name, 'e2e-vcluster')
+    runs-on: inference-e2e
+    container: quay.io/klape/llm-d-ci-driver:latest
+    timeout-minutes: 150
+    env:
+      LWE_NAME: e2e-${{ github.event.pull_request.number }}-vc
+      LWE_MODE: VCluster
+      TESTCASES: batch-gateway-async-sql,single-gpu-smoke
+    steps:
+      - name: clone
+        run: |
+          set -eu
+          git clone --depth 1 "https://github.com/${{ github.repository }}.git" .
+          git fetch --depth 1 origin "pull/${{ github.event.pull_request.number }}/head"
+          git checkout --detach FETCH_HEAD
+      - name: environment up
+        env:
+          OIDC_AUDIENCE: ${{ secrets.OIDC_AUDIENCE }}
+        run: |
+          set -eu
+          TOKEN=$(gha-token --ttl 14400)
+          export KUBECONFIG=/tmp/cluster.kc
+          cat > "$KUBECONFIG" <<KCEOF
+          apiVersion: v1
+          kind: Config
+          clusters:
+          - name: cluster
+            cluster:
+              server: https://${KUBERNETES_SERVICE_HOST}:${KUBERNETES_SERVICE_PORT_HTTPS:-443}
+              certificate-authority: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+          users:
+          - name: e2e
+            user:
+              token: ${TOKEN}
+          contexts:
+          - name: e2e
+            context:
+              cluster: cluster
+              user: e2e
+          current-context: e2e
+          KCEOF
+          lwe up -mode "$LWE_MODE" -name "$LWE_NAME" -duration 4h -timeout 45m
+          lwe kubeconfig -output /tmp/env.kc "$LWE_NAME"
+      - name: run suite
+        run: |
+          set -eu
+          uv sync --quiet --all-extras
+          uv run llm-d-e2e \
+            --manifest-repo https://github.com/kylape/inference-e2e-manifests.git \
+            --setup demo/batch-gateway \
+            --kubeconfig /tmp/env.kc \
+            --namespace "env-$LWE_NAME" \
+            --testcase "$TESTCASES" -x -v
+      - name: environment down
+        if: always()
+        env:
+          OIDC_AUDIENCE: ${{ secrets.OIDC_AUDIENCE }}
+        run: |
+          set -eu
+          TOKEN=$(gha-token --ttl 600) || exit 0
+          export KUBECONFIG=/tmp/cluster.kc
+          cat > "$KUBECONFIG" <<KCEOF
+          apiVersion: v1
+          kind: Config
+          clusters:
+          - name: cluster
+            cluster:
+              server: https://${KUBERNETES_SERVICE_HOST}:${KUBERNETES_SERVICE_PORT_HTTPS:-443}
+              certificate-authority: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+          users:
+          - name: e2e
+            user:
+              token: ${TOKEN}
+          contexts:
+          - name: e2e
+            context:
+              cluster: cluster
+              user: e2e
+          current-context: e2e
+          KCEOF
+          lwe down "$LWE_NAME" || true
+
+  e2e-hypershift:
+    # RHOAI inside a HyperShift hosted cluster (KubeVirt workers, no
+    # GPU in this mode); the batch testcase is simulator-based, so it
+    # needs no GPU — mock work by construction.
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      contains(github.event.pull_request.labels.*.name, 'e2e-hypershift')
+    runs-on: inference-e2e
+    container: quay.io/klape/llm-d-ci-driver:latest
+    timeout-minutes: 150
+    env:
+      LWE_NAME: e2e-${{ github.event.pull_request.number }}-hs
+      LWE_MODE: HyperShift
+      TESTCASES: batch-gateway-async-sql
+    steps:
+      - name: clone
+        run: |
+          set -eu
+          git clone --depth 1 "https://github.com/${{ github.repository }}.git" .
+          git fetch --depth 1 origin "pull/${{ github.event.pull_request.number }}/head"
+          git checkout --detach FETCH_HEAD
+      - name: environment up
+        env:
+          OIDC_AUDIENCE: ${{ secrets.OIDC_AUDIENCE }}
+        run: |
+          set -eu
+          TOKEN=$(gha-token --ttl 14400)
+          export KUBECONFIG=/tmp/cluster.kc
+          cat > "$KUBECONFIG" <<KCEOF
+          apiVersion: v1
+          kind: Config
+          clusters:
+          - name: cluster
+            cluster:
+              server: https://${KUBERNETES_SERVICE_HOST}:${KUBERNETES_SERVICE_PORT_HTTPS:-443}
+              certificate-authority: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+          users:
+          - name: e2e
+            user:
+              token: ${TOKEN}
+          contexts:
+          - name: e2e
+            context:
+              cluster: cluster
+              user: e2e
+          current-context: e2e
+          KCEOF
+          lwe up -mode "$LWE_MODE" -name "$LWE_NAME" -duration 4h -timeout 45m
+          lwe kubeconfig -output /tmp/env.kc "$LWE_NAME"
+      - name: run suite
+        run: |
+          set -eu
+          uv sync --quiet --all-extras
+          uv run llm-d-e2e \
+            --manifest-repo https://github.com/kylape/inference-e2e-manifests.git \
+            --setup demo/batch-gateway \
+            --kubeconfig /tmp/env.kc \
+            --namespace "env-$LWE_NAME" \
+            --testcase "$TESTCASES" -x -v
+      - name: environment down
+        if: always()
+        env:
+          OIDC_AUDIENCE: ${{ secrets.OIDC_AUDIENCE }}
+        run: |
+          set -eu
+          TOKEN=$(gha-token --ttl 600) || exit 0
+          export KUBECONFIG=/tmp/cluster.kc
+          cat > "$KUBECONFIG" <<KCEOF
+          apiVersion: v1
+          kind: Config
+          clusters:
+          - name: cluster
+            cluster:
+              server: https://${KUBERNETES_SERVICE_HOST}:${KUBERNETES_SERVICE_PORT_HTTPS:-443}
+              certificate-authority: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+          users:
+          - name: e2e
+            user:
+              token: ${TOKEN}
+          contexts:
+          - name: e2e
+            context:
+              cluster: cluster
+              user: e2e
+          current-context: e2e
+          KCEOF
+          lwe down "$LWE_NAME" || true
