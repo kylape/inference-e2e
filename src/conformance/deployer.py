@@ -979,9 +979,10 @@ class Deployer:
                 "jsonpath={.status.url}",
             )
             if url:
-                path = url.split("//", 1)[-1].split("/", 1)
-                path_suffix = f"/{path[1]}" if len(path) > 1 else f"/{self.namespace}/{name}"
-                local_url = self._ensure_port_forward(path_suffix)
+                parts = url.split("//", 1)[-1].split("/", 1)
+                host = parts[0]
+                path_suffix = f"/{parts[1]}" if len(parts) > 1 else f"/{self.namespace}/{name}"
+                local_url = self._ensure_port_forward(path_suffix, host)
                 if local_url:
                     return local_url
                 return url
@@ -995,13 +996,26 @@ class Deployer:
             s.bind(("", 0))
             return s.getsockname()[1]
 
-    def _ensure_port_forward(self, path: str) -> str | None:
+    def _ensure_port_forward(self, path: str, host: str = "") -> str | None:
         if self._port_forward_proc and self._port_forward_proc.poll() is None:
             return f"http://localhost:{self._port_forward_port}{path}"
 
-        local_port = self._find_free_port()
+        # The gateway service backing the endpoint. The status.url's
+        # hostname names it directly (<service>.<namespace>.svc...),
+        # so derive the target from it — the platform topology decides
+        # the names (istio gateway on the xKS chart path, the
+        # openshift-ai-inference gateway on the RHOAI GA path). The
+        # defaults cover a URL that carries no cluster-internal
+        # hostname.
         gateway_svc = "svc/inference-gateway-istio"
         gateway_ns = "redhat-ods-applications"
+        if host.endswith(".svc.cluster.local"):
+            labels = host.split(".")
+            if len(labels) >= 5:
+                gateway_svc = f"svc/{labels[0]}"
+                gateway_ns = labels[1]
+
+        local_port = self._find_free_port()
 
         cmd = ["kubectl"]
         if self.kubeconfig:
