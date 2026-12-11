@@ -34,7 +34,7 @@ env:
   # Where the minted SA has LWE rights; the lwe CLI reads this env
   # (same precedence as its -namespace flag). Deployment parameter,
   # not part of the credential.
-  LWE_NAMESPACE: klape-dev
+  LWE_NAMESPACE: ci-kylape-inference-e2e
   # Kueue ClusterQueue backing every LWE the workflow provisions.
   LWE_CLUSTER_QUEUE: inference-workspaces
   # Currenly only needed for namespace mode
